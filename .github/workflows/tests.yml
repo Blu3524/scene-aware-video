@@ -1,0 +1,45 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unittest:
+    name: Python ${{ matrix.python }}, ${{ matrix.ffmpeg }} FFmpeg
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]
+        # FFmpeg builds word their logs differently, and the scripts read those logs.
+        ffmpeg: [system, bundled]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: skills/scene-aware-video/requirements.txt
+      - name: Install Python packages
+        run: python -m pip install -r skills/scene-aware-video/requirements.txt
+      - name: Use Ubuntu's FFmpeg
+        if: matrix.ffmpeg == 'system'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends ffmpeg
+          echo "FFMPEG=/usr/bin/ffmpeg" >> "$GITHUB_ENV"
+      - name: Use the FFmpeg from imageio-ffmpeg
+        if: matrix.ffmpeg == 'bundled'
+        run: echo "FFMPEG=$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" >> "$GITHUB_ENV"
+      - name: Show the FFmpeg version
+        run: '"$FFMPEG" -version'
+      - name: Run the tests
+        run: python -m unittest discover -s tests -v
