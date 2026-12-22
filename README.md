@@ -64,4 +64,4 @@ The renderer models a listening perspective from supplied distances, pan and obs
 python -m unittest discover -s tests -v
 ```
 
-The tests cover picture shifts, stereo phase, pitch, voice movement, occlusion, room tails, headroom, training and held-out evaluation. A local mock server tests the ComfyUI interface. The training test uses controlled signals and a known gain offset. Results on these fixtures do not predict performance on real dialogue. The learned parameters adjust mix gain only. The underlying video and speech generators keep their existing weights.
+The tests cover picture shifts, stereo phase, pitch, voice movement, occlusion, room tails, headroom, voice-to-bed balance, training and held-out evaluation. A local mock server tests the ComfyUI interface. The training test uses controlled signals and a known gain offset. Results on these fixtures do not predict performance on real dialogue. The learned parameters adjust mix gain only. The underlying video and speech generators keep their existing weights.

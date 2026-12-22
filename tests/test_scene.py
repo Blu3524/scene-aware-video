@@ -1,6 +1,7 @@
 """Functional tests of mix, motion and a complete learn/re-render loop."""
 import json
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -115,6 +116,110 @@ class RenderTests(unittest.TestCase):
         b = final["audio"]["summary"]["rms_mae_db"]
         print(f"Synthetic held-out RMS MAE {a:.4f} -> {b:.4f} dB")
         self.assertLess(b, .2 * a)
+
+
+class BalanceTests(unittest.TestCase):
+    """Voice against bed, measured per line in the speech band."""
+
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.wav("voice.wav", self.tone(1000, .2))
+
+    def tone(self, hz, amplitude, seconds=1):
+        t = np.arange(round(scene.SR * seconds)) / scene.SR
+        return amplitude * np.sin(2 * np.pi * hz * t)
+
+    def wav(self, name, x):
+        wavfile.write(self.root / name, scene.SR, x.astype(np.float32))
+
+    def plan(self, *cues, **extra):
+        lines = [dict(speaker=who, text="cue", delivery="even", wav=wav, at_s=at, until_s=at+1,
+                      path=[[0, 1, 0, 0]]) for who, wav, at in cues or [("A", "voice.wav", 0)]]
+        return scene.check(dict(duration_s=2, listener="fixed", shots=[dict(
+            start_s=0, end_s=2, room="outdoor", picture="test", ambience="test",
+            lines=lines)], **extra))
+
+    def ratios(self, plan):
+        result = scene.render(plan, self.root, self.root / "mix.wav")
+        return [row["voice_to_bed_db"] for row in result["balance"]]
+
+    def test_ratio_follows_bed_gain(self):
+        # Center pan puts a .2 tone at .141 per channel, 3 dB above a .1 bed.
+        self.wav("bed.wav", self.tone(1000, .1, 2))
+        self.assertAlmostEqual(self.ratios(self.plan(bed="bed.wav"))[0], 3, delta=.4)
+        (self.root / "mix.wav").unlink()
+        self.assertAlmostEqual(self.ratios(self.plan(bed="bed.wav", bed_db=-6))[0], 9, delta=.4)
+
+    def test_low_rumble_does_not_count_as_masking(self):
+        self.wav("bed.wav", self.tone(50, .4, 2))
+        self.assertGreater(self.ratios(self.plan(bed="bed.wav"))[0], 15)
+
+    def test_pause_inside_a_line_does_not_lower_its_ratio(self):
+        self.wav("bed.wav", self.tone(1000, .1, 2))
+        voice = self.tone(1000, .2)
+        voice[12000:] = 0
+        self.wav("paused.wav", voice)
+        self.assertAlmostEqual(self.ratios(self.plan(("A", "paused.wav", 0), bed="bed.wav"))[0],
+                               3, delta=.5)
+
+    def test_hall_tail_in_a_pause_is_not_counted_as_speech(self):
+        bed = self.tone(1000, .1, 2)
+        bed[14400:] *= 10  # The music swells only while the actor is silent.
+        self.wav("bed.wav", bed)
+        voice = self.tone(1000, .2)
+        voice[12000:] = 0
+        self.wav("paused.wav", voice)
+        plan = self.plan(("A", "paused.wav", 0), bed="bed.wav")
+        plan["shots"][0]["room"] = "hall"
+        self.assertGreater(self.ratios(plan)[0], 2)
+
+    def test_bed_is_measured_only_under_each_line(self):
+        bed = self.tone(1000, .1, 2)
+        bed[scene.SR:] *= 10 ** (-20 / 20)
+        self.wav("bed.wav", bed)
+        first, second = self.ratios(self.plan(("A", "voice.wav", 0), ("B", "voice.wav", 1),
+                                              bed="bed.wav"))
+        self.assertAlmostEqual(second - first, 20, delta=.5)
+
+    def test_overlapping_speaker_is_not_bed(self):
+        self.wav("bed.wav", self.tone(1000, .1, 2))
+        for value in self.ratios(self.plan(("A", "voice.wav", 0), ("B", "voice.wav", 0),
+                                           bed="bed.wav")):
+            self.assertAlmostEqual(value, 3, delta=.4)
+
+    def test_no_ratio_without_an_audible_bed(self):
+        self.assertEqual(self.ratios(self.plan()), [None])
+        (self.root / "mix.wav").unlink()
+        self.wav("bed.wav", np.zeros(2 * scene.SR))
+        self.assertEqual(self.ratios(self.plan(bed="bed.wav")), [None])
+
+    def cli(self, *extra):
+        (self.root / "mix.wav").unlink(missing_ok=True)
+        return subprocess.run([sys.executable, str(SKILL / "scripts/scene.py"), "render",
+                               str(self.root / "plan.json"), str(self.root / "mix.wav"), *extra],
+                              capture_output=True, encoding="utf-8")
+
+    def test_cli_warns_about_the_buried_line_and_still_renders(self):
+        bed = self.tone(1000, .4, 2)
+        bed[scene.SR:] *= .1
+        self.wav("bed.wav", bed)
+        plan = self.plan(("Lin", "voice.wav", 0), ("Mo", "voice.wav", 1), bed="bed.wav")
+        (self.root / "plan.json").write_text(json.dumps(plan))
+        done = self.cli()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(len(json.loads(done.stdout)["balance"]), 2)
+        self.assertTrue((self.root / "mix.wav").exists())
+        self.assertIn("Lin", done.stderr)
+        self.assertNotIn("Mo", done.stderr)
+
+    def test_cli_margin_can_be_changed(self):
+        self.wav("bed.wav", self.tone(1000, .05, 2))  # voice sits about 9 dB above
+        (self.root / "plan.json").write_text(json.dumps(self.plan(bed="bed.wav")))
+        self.assertEqual(self.cli().stderr, "")
+        self.assertIn("at 0 s", self.cli("--voice-margin", "12").stderr)
+        self.assertNotEqual(self.cli("--voice-margin", "nan").returncode, 0)
 
 
 if __name__ == "__main__":
