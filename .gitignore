@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+*.wav
+*.mp4
+*.mov
+runs/
