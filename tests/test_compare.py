@@ -41,6 +41,14 @@ class ComparisonTests(unittest.TestCase):
         self.assertIsNone(last["delta_db"])
         self.assertIsNone(last["reference"]["f0_hz"])
 
+    def test_mono_is_recognized_in_every_ffmpeg_wording(self):
+        # FFmpeg names a WAV without a channel layout "mono" or "1 channels", depending on its version.
+        line = "Stream #0:0: Audio: pcm_s16le ([1][0][0][0] / 0x0001), 16000 Hz, {}, s16, 256 kb/s"
+        for layout, expected in [("mono", 1), ("1 channels", 1), ("stereo", 2), ("2 channels", 2),
+                                 ("5.1(side)", 2), ("11 channels", 2)]:
+            with self.subTest(layout=layout):
+                self.assertEqual(compare.channel_count(line.format(layout)), expected)
+
     def test_noise_and_brief_frames(self):
         noise = np.random.default_rng(7).normal(0, .1, (24000, 1))
         self.assertIsNone(compare.stats(noise, True)["f0_hz"])
