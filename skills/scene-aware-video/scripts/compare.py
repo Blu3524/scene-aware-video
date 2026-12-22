@@ -20,6 +20,11 @@ HEIGHT, WIDTH = 96, 128
 SILENCE = 10 ** (-75 / 20)
 
 
+def channel_count(line):
+    """Decode mono as mono, anything else as stereo. Some FFmpeg versions print "1 channels"."""
+    return 1 if re.search(r" Hz, (?:mono|1 channels)\b", line) else 2
+
+
 def probe(path):
     cmd = [executable(), "-nostdin", "-hide_banner", "-nostats", "-xerror", *source(path)]
     result = subprocess.run(cmd + ["-t", "0", "-f", "null", "-"],
@@ -37,7 +42,7 @@ def probe(path):
         _, offset, seconds, _ = video_info(path)
     return dict(cmd=cmd, duration=seconds, video=bool(video), audio=bool(audio),
                 offset=offset, aspect=dar.group(1) if dar else None,
-                channels=1 if audio and "mono" in audio.group() else 2)
+                channels=channel_count(audio.group()) if audio else 2)
 
 
 def blocks(src, options, nbytes):
