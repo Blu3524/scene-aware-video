@@ -1,0 +1,4 @@
+interface:
+  display_name: "Scene-Aware Video"
+  short_description: "Match dialogue to camera movement and room acoustics"
+  default_prompt: "Use $scene-aware-video to recreate this reference, check the picture first, then match dialogue delivery, distance and reverb."

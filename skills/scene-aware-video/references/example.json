@@ -1,0 +1,24 @@
+{
+  "duration_s": 8,
+  "listener": "A microphone on the camera cart. It moves with the dolly and stays fixed during a zoom.",
+  "shots": [
+    {
+      "start_s": 0, "end_s": 4, "room": "outdoor",
+      "picture": "Wide static shot of a windswept field. Lin walks diagonally from frame left to a mark by the camera, looking past it. The path and the old gate stay in view.",
+      "ambience": "Quiet wind and grass throughout. Footsteps approach. Leave space for the first consonant.",
+      "lines": [
+        {"speaker": "Lin", "text": "Can you hear me? I’m over here.", "delivery": "Project the opening question to a distant friend. Pause at the question mark, then speak gently on the last word.",
+         "at_s": 0.4, "until_s": 3.8, "wav": "field.wav", "path": [[0, 7, -0.48, 0], [1.6, 4, -0.23, 0], [3.3, 1.3, 0, 0]]}
+      ]
+    },
+    {
+      "start_s": 4, "end_s": 8, "room": "hall",
+      "picture": "Match cut to a stone station hall. Lin waits beside a column. A slow optical zoom changes the framing while the microphone and Lin remain still.",
+      "ambience": "A sparse indoor room tone, a distant shoe scuff, stone reflections after the last word.",
+      "lines": [
+        {"speaker": "Lin", "text": "This way.", "delivery": "Keep the same voice, call out once with a clear falling finish, then listen.",
+         "at_s": 4.5, "until_s": 6.1, "wav": "hall.wav", "path": [[0, 5, 0.20, 0]]}
+      ]
+    }
+  ]
+}
