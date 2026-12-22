@@ -162,6 +162,26 @@ def spatial(x, line, room, model):
     return wet
 
 
+def speech_band(x):
+    """Keep 300-4000 Hz, so bass in the music does not count as masking speech."""
+    from scipy.signal import butter, sosfilt
+    return sosfilt(butter(2, [300, 4000], btype="bandpass", fs=SR, output="sos"), x, axis=0)
+
+
+def voice_to_bed(dry, placed, bed):
+    """Speech-band level of a placed voice over the bed in dB, while the dry take is speaking."""
+    import numpy as np
+    def power(x):
+        starts = np.arange(0, len(x), 2400)  # 50 ms
+        return np.add.reduceat((x.astype(float) ** 2).mean(axis=1), starts)
+    d, v, b = power(dry[:, None]), power(speech_band(placed)), power(bed)
+    active = d >= d.max() * 1e-3  # Judged on the dry take, so room tails do not fill pauses.
+    v, b = v[active].sum(), b[active].sum()
+    if b / (2400 * active.sum()) < 10 ** (-75 / 10):
+        return None
+    return round(10 * math.log10(max(v, 1e-12) / b), 1)
+
+
 def render(p, root, output, model=None):
     import numpy as np
     from scipy.io import wavfile
@@ -171,8 +191,10 @@ def render(p, root, output, model=None):
         bed = read_audio(root, p["bed"], True)
         if len(bed) < n:
             raise ValueError("Supply a continuous bed at least as long as the edit")
-        mix += bed[:n] * 10 ** (p.get("bed_db", 0) / 20)
-    count = 0
+        bed = bed[:n] * 10 ** (p.get("bed_db", 0) / 20)
+        mix += bed
+        under = speech_band(bed)
+    balance = []
     for s in p["shots"]:
         for line in s.get("lines", []):
             x = read_audio(root, line.get("wav"))
@@ -189,8 +211,11 @@ def render(p, root, output, model=None):
             y = spatial(x, line, s["room"], model)
             m = min(n - i, len(y))
             mix[i:i+m] += y[:m]
-            count += 1
-    if not count and not p.get("bed"):
+            m = min(m, len(x))
+            balance.append({"speaker": line["speaker"], "at_s": line["at_s"],
+                            "voice_to_bed_db": voice_to_bed(x[:m], y[:m], under[i:i+m])
+                            if p.get("bed") else None})
+    if not balance and not p.get("bed"):
         raise ValueError("Nothing to mix")
     mix[-480:] *= np.linspace(1, 0, 480)[:, None]
     peak = float(np.max(np.abs(mix)))
@@ -199,8 +224,8 @@ def render(p, root, output, model=None):
     scale = min(1., .89 / peak)
     with output.open("xb") as f:
         wavfile.write(f, SR, np.rint(mix * (32767 * scale)).astype("<i2"))
-    return {"lines": count, "seconds": n / SR, "global_trim_db": round(20 * math.log10(scale), 3),
-            "sample_peak_dbfs": round(20 * math.log10(scale * peak), 3)}
+    return {"lines": len(balance), "seconds": n / SR, "global_trim_db": round(20 * math.log10(scale), 3),
+            "sample_peak_dbfs": round(20 * math.log10(scale * peak), 3), "balance": balance}
 
 
 def main():
@@ -209,6 +234,8 @@ def main():
     ap.add_argument("plan", type=Path)
     ap.add_argument("output", type=Path)
     ap.add_argument("--model", type=Path, help="Validated residual model from learn.py")
+    ap.add_argument("--voice-margin", type=float, default=3, metavar="DB",
+                    help="Warn when a line is less than this far above the bed in the speech band (default 3)")
     args = ap.parse_args()
     if args.output.exists():
         ap.error("Choose a new output path")
@@ -219,11 +246,18 @@ def main():
         with args.output.open("x", encoding="utf-8") as f:
             json.dump(prompts(plan), f, ensure_ascii=False, indent=2)
     else:
+        margin = number(args.voice_margin, -60, 60, "--voice-margin")
         model = None
         if args.model:
             from learn import load_model
             model = load_model(args.model)
-        print(json.dumps(render(plan, args.plan.parent, args.output, model)))
+        result = render(plan, args.plan.parent, args.output, model)
+        print(json.dumps(result))
+        for row in result["balance"]:
+            ratio = row["voice_to_bed_db"]
+            if ratio is not None and ratio < margin:
+                print(f"Warning: {row['speaker']} at {row['at_s']:g} s is {ratio:+.1f} dB against the bed "
+                      f"(margin {margin:g} dB). Check that the words are clear.", file=sys.stderr)
 
 
 if __name__ == "__main__":

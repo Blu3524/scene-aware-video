@@ -56,12 +56,15 @@ python scripts/compare.py reference.mp4 finished.mp4 final.json --step 0.25
 
 The mix is stereo PCM at 48 kHz. The muxer replaces **all original audio** and outputs one video and one AAC stream. Retain anything wanted in the bed. Add picture handles or revise the edit if tail trimming or silence padding would hide an error. Work on copies and keep the originals. FFmpeg 5.1+ should include AAC, libx264 and the ebur128 filter for integrated loudness. Set `FFMPEG` to a trusted executable if needed.
 
+When the plan has a bed, `render` prints a `balance` entry for each line. `voice_to_bed_db` is the level of the placed voice over the bed between 300 and 4000 Hz, averaged while the dry take is speaking. It is null when the bed is absent or silent there. Lines below the margin also print a warning. The mix is still written. The default margin of 3 dB is a starting value for review by ear, not an intelligibility standard. Change it with `--voice-margin`. Other speakers and speech left in the bed are not detected.
+
 ## What to fix first
 
 | Observation | Next revision |
 |---|---|
 | Zoom narrows framing at constant mic position | Hold direct level and reflections steady. |
 | Speaker approaches but remains flat | Check the path and any downstream loudness leveling. |
+| `render` warns that a line is close to or below the bed | Listen first. Lower `bed_db` or move the listening perspective closer. Do not raise single lines with `trim_db`. |
 | Distant speech sounds pasted on | Check high frequencies, obstruction, pan, room send and ambient continuity. |
 | Same pitch contour through a question, answer and shout | Regenerate timing and effort per phrase while preserving the speaker and lexical tones. |
 | A hall sounds like outdoors | Compare phrase-ending tails against the bed. Change reflections before raising dialogue gain. |
