@@ -106,9 +106,11 @@ def inspect(args):
     options = ["-map", "0:V:0", "-vf", filters, "-fps_mode", "passthrough",
                "-q:v", "3", "-frames:v", str(args.max_frames), "frame-%06d.jpg"]
     if has_audio:
-        sync = f"asetpts=PTS-({offset})/TB,aresample=48000:async=1:first_pts=0,apad"
+        # Mono stays mono, since FFmpeg lowers it by 3 dB when spreading it to stereo.
+        sync = (f"asetpts=PTS-({offset})/TB,aresample=48000:async=1:first_pts=0,apad,"
+                "aformat=channel_layouts=mono|stereo")
         options += ["-map", "0:a:0", "-af", sync, "-t", f"{duration:.9f}",
-                    "-ac", "2", "-c:a", "pcm_s16le", "reference.wav"]
+                    "-c:a", "pcm_s16le", "reference.wav"]
     _, log = run(*source(args.input), *options, cwd=directory)
     tb = re.search(r"showinfo[^\n]+config in time_base:\s*(\d+/\d+)", log)
     pts = re.findall(r"showinfo[^\n]+ n:\s*\d+\s+pts:\s*(-?\d+)\s", log)
